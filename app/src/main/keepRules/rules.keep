@@ -10,3 +10,16 @@
 #-keepclassmembers class fqcn.of.javascript.interface.for.webview {
 #   public *;
 #}
+
+# Room 2.2.x (pulled in transitively by WorkManager 2.7.1 via Glance) only ships
+# "-keep class * extends androidx.room.RoomDatabase", which in R8 full mode does
+# not keep the no-arg constructor. Room instantiates *_Impl reflectively, so keep it.
+-keep class * extends androidx.room.RoomDatabase {
+    <init>();
+}
+
+# kotlin-stdlib multifile facades (StringsKt, CollectionsKt, ...) are split into package-private
+# part classes that inherit from each other. With packageScope optimization R8 repackaged one
+# part (StringsKt__StringNumberConversionsJVMKt) out of kotlin.text while its package-private
+# superclass stayed there -> IllegalAccessError at startup. Keep their names (and packages).
+-keep,allowshrinking,allowoptimization class kotlin.**Kt__*
