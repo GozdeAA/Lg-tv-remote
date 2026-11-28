@@ -24,6 +24,8 @@ sealed interface ConnState {
     data object WaitingForPairing : ConnState
     data object Connected : ConnState
     data class Failed(val message: String) : ConnState
+    /** The TV presented a certificate different from the pinned one; needs re-pairing. */
+    data object CertificateChanged : ConnState
 }
 
 class SsapException(message: String) : Exception(message)
@@ -77,8 +79,9 @@ class SsapClient(private val http: OkHttpClient) {
             key
         } catch (e: Exception) {
             val msg = e.message ?: "Could not connect"
+            val certChanged = _state.value == ConnState.CertificateChanged
             disconnect()
-            _state.value = ConnState.Failed(msg)
+            _state.value = if (certChanged) ConnState.CertificateChanged else ConnState.Failed(msg)
             throw e
         }
     }
@@ -87,7 +90,8 @@ class SsapClient(private val http: OkHttpClient) {
         socket?.close(1000, null)
         socket = null
         failAll("Connection closed")
-        if (_state.value !is ConnState.Failed) _state.value = ConnState.Disconnected
+        val s = _state.value
+        if (s !is ConnState.Failed && s != ConnState.CertificateChanged) _state.value = ConnState.Disconnected
     }
 
     suspend fun request(uri: String, payload: JSONObject? = null): JSONObject {
@@ -163,6 +167,10 @@ class SsapClient(private val http: OkHttpClient) {
         }
     }
 
+    private fun isCertificateChanged(t: Throwable): Boolean =
+        generateSequence(t) { it.cause }.take(10)
+            .any { it.message?.contains(CertificatePins.CHANGED_MESSAGE) == true }
+
     private inner class Listener : WebSocketListener() {
         override fun onMessage(webSocket: WebSocket, text: String) {
             if (webSocket === socket) handle(text)
@@ -178,8 +186,13 @@ class SsapClient(private val http: OkHttpClient) {
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
             if (webSocket !== socket) return
             socket = null
-            failAll(t.message ?: "Connection error")
-            _state.value = ConnState.Failed(t.message ?: "Connection error")
+            if (isCertificateChanged(t)) {
+                _state.value = ConnState.CertificateChanged
+                failAll(CertificatePins.CHANGED_MESSAGE)
+            } else {
+                failAll(t.message ?: "Connection error")
+                _state.value = ConnState.Failed(t.message ?: "Connection error")
+            }
         }
     }
 }

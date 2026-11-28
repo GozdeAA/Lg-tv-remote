@@ -1,5 +1,7 @@
 package com.bbsh.mylgremote
 
+import com.bbsh.mylgremote.data.prefs.PrefixedSecretCipher
+import com.bbsh.mylgremote.data.tv.CertificatePins
 import com.bbsh.mylgremote.data.tv.LocalNetworkTls
 import com.bbsh.mylgremote.data.tv.PointerMessages
 import com.bbsh.mylgremote.data.tv.SsapManifest
@@ -65,5 +67,32 @@ class ProtocolTest {
         assertFalse(LocalNetworkTls.isLocalNetworkAddress("example.com"))
         assertFalse(LocalNetworkTls.isLocalNetworkAddress("192.168.1.50.evil.com"))
         assertFalse(LocalNetworkTls.isLocalNetworkAddress(null))
+    }
+
+    @Test fun certificatePinDecision() {
+        val fp = CertificatePins.fingerprint("tv-cert".toByteArray())
+        assertEquals(64, fp.length)
+        assertTrue(fp.all { it in '0'..'9' || it in 'a'..'f' })
+        assertTrue(CertificatePins.decide(null, fp)) // first use
+        assertTrue(CertificatePins.decide(fp, fp)) // same TV
+        assertFalse(CertificatePins.decide(fp, CertificatePins.fingerprint("other".toByteArray())))
+    }
+
+    /** Test double: reversible transform instead of the Keystore, plain hex instead of android.util.Base64. */
+    private class FakeCipher : PrefixedSecretCipher() {
+        override fun seal(plain: ByteArray) = plain.reversedArray()
+        override fun open(sealed: ByteArray) = sealed.reversedArray()
+        override fun encode(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
+        override fun decode(text: String) = text.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+    }
+
+    @Test fun secretCipherPrefixAndMigration() {
+        val c = FakeCipher()
+        val stored = c.encrypt("client-key-123")
+        assertTrue(stored.startsWith(PrefixedSecretCipher.PREFIX))
+        assertFalse(stored.contains("client-key-123"))
+        assertEquals("client-key-123", c.decrypt(stored))
+        assertEquals("legacy-plain", c.decrypt("legacy-plain")) // written by an older version
+        assertNull(c.decrypt(PrefixedSecretCipher.PREFIX + "zz")) // corrupt → null → re-pair
     }
 }

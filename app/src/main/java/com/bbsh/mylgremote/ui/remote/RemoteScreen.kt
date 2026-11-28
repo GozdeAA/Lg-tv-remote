@@ -44,6 +44,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bbsh.mylgremote.data.prefs.ControlMode
 import com.bbsh.mylgremote.data.tv.ConnState
 import com.bbsh.mylgremote.data.tv.TvButton
+import com.bbsh.mylgremote.ui.CertificateWarning
 import com.bbsh.mylgremote.ui.RemoteViewModel
 import com.bbsh.mylgremote.ui.theme.Accent
 
@@ -69,6 +70,8 @@ fun RemoteScreen(vm: RemoteViewModel, modifier: Modifier = Modifier) {
         modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        if (state == ConnState.CertificateChanged) CertificateWarning(onRepair = { vm.forgetTv() })
+
         // Header: power, name/status, input, keyboard
         Row(verticalAlignment = Alignment.CenterVertically) {
             RemoteKey({ vm.power() }, icon = Icons.Rounded.PowerSettingsNew, contentDescription = "Power", container = Accent, content = Color.White, size = 52.dp)
@@ -145,10 +148,12 @@ fun statusText(state: ConnState) = when (state) {
     ConnState.WaitingForPairing -> "Waiting for approval on TV"
     ConnState.Disconnected -> "Not connected"
     is ConnState.Failed -> "Connection failed"
+    ConnState.CertificateChanged -> "Certificate changed"
 }
 
 fun statusColor(state: ConnState) = when (state) {
     ConnState.Connected -> Color(0xFF4CAF50)
     ConnState.Connecting, ConnState.WaitingForPairing -> Color(0xFFFFC107)
+    ConnState.CertificateChanged -> Color(0xFFE53935)
     else -> Color(0xFF9E9E9E)
 }

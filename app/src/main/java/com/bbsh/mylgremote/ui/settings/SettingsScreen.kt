@@ -35,6 +35,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bbsh.mylgremote.service.RemoteNotificationService
+import com.bbsh.mylgremote.data.tv.ConnState
+import com.bbsh.mylgremote.ui.CertificateWarning
 import com.bbsh.mylgremote.ui.RemoteViewModel
 import com.bbsh.mylgremote.ui.remote.statusText
 
@@ -59,6 +61,8 @@ fun SettingsScreen(vm: RemoteViewModel, modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text("Settings", style = MaterialTheme.typography.headlineSmall)
+
+        if (state == ConnState.CertificateChanged) CertificateWarning(onRepair = { vm.forgetTv() })
 
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

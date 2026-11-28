@@ -21,8 +21,9 @@ import javax.net.ssl.X509TrustManager
  * webOS TVs serve a self-signed certificate on port 3001.
  *
  * Self-signed certificates are accepted **only** for hosts that are literal private-network
- * IP addresses (192.168.x.x, 10.x.x.x, 172.16–31.x.x, link-local). Every other host goes through
- * the platform's normal certificate and hostname checks.
+ * IP addresses (192.168.x.x, 10.x.x.x, 172.16–31.x.x, link-local), and only if they match the
+ * fingerprint pinned on first pairing (see [CertificatePins]). Every other host goes through the
+ * platform's normal certificate and hostname checks.
  */
 object LocalNetworkTls {
 
@@ -45,12 +46,11 @@ object LocalNetworkTls {
     @SuppressLint("CustomX509TrustManager")
     private val localNetworkTrust = object : X509ExtendedTrustManager() {
         override fun checkServerTrusted(chain: Array<out X509Certificate>, authType: String, socket: Socket?) {
-            val host = socket?.inetAddress?.hostAddress
-            if (!isLocalNetworkAddress(host)) systemTrust.checkServerTrusted(chain, authType)
+            checkLocalOrSystem(chain, authType, socket?.inetAddress?.hostAddress)
         }
 
         override fun checkServerTrusted(chain: Array<out X509Certificate>, authType: String, engine: SSLEngine?) {
-            if (!isLocalNetworkAddress(engine?.peerHost)) systemTrust.checkServerTrusted(chain, authType)
+            checkLocalOrSystem(chain, authType, engine?.peerHost)
         }
 
         // Without connection info we cannot tell where we are connecting: use normal validation.
@@ -67,6 +67,15 @@ object LocalNetworkTls {
             systemTrust.checkClientTrusted(chain, authType)
 
         override fun getAcceptedIssuers(): Array<X509Certificate> = systemTrust.acceptedIssuers
+
+        /** LAN TV: self-signed, checked against the pinned fingerprint. Anything else: normal validation. */
+        private fun checkLocalOrSystem(chain: Array<out X509Certificate>, authType: String, host: String?) {
+            if (host != null && isLocalNetworkAddress(host) && chain.isNotEmpty()) {
+                CertificatePins.check(host, chain[0])
+            } else {
+                systemTrust.checkServerTrusted(chain, authType)
+            }
+        }
     }
 
     /** The TV's certificate is issued for its model name, not its IP: skip the name check only on the LAN. */

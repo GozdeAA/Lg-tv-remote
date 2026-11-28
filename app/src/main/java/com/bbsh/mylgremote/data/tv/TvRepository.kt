@@ -1,10 +1,11 @@
 package com.bbsh.mylgremote.data.tv
 
-import android.util.Log
 import com.bbsh.mylgremote.data.prefs.SavedTv
 import com.bbsh.mylgremote.data.prefs.TvPrefs
+import com.bbsh.mylgremote.util.logW
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -95,13 +96,18 @@ class TvRepository(
                 prefs.savedTv.first { it != null }
                 continue
             }
+            if (state.value == ConnState.CertificateChanged) {
+                // Don't keep retrying against a TV we no longer trust; wait for re-pairing
+                // (forgetTv / pair call reconnect(), which restarts this loop).
+                awaitCancellation()
+            }
             try {
                 runSession(tv)
                 backoff = 2_000L
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "connection failed: ${e.message}")
+                logW(TAG) { "connection failed: ${e.message}" }
             }
             delay(backoff)
             backoff = (backoff * 2).coerceAtMost(30_000L)
@@ -109,8 +115,16 @@ class TvRepository(
     }
 
     private suspend fun runSession(tv: SavedTv) = coroutineScope {
+        CertificatePins.setPin(tv.ip, tv.certPin)
         val key = ssap.connect(tv.ip, tv.clientKey)
         if (key.isNotBlank() && key != tv.clientKey) prefs.saveClientKey(key)
+        if (tv.certPin == null) {
+            // First successful pairing (or upgrade from a version without pinning): pin it now.
+            CertificatePins.lastSeen(tv.ip)?.let { fp ->
+                prefs.saveCertPin(fp)
+                CertificatePins.setPin(tv.ip, fp)
+            }
+        }
 
         val session = launch {
             launch { openPointer() }
@@ -136,7 +150,7 @@ class TvRepository(
             val path = ssap.request(SsapUris.POINTER_SOCKET).getString("socketPath")
             pointer.open(path) { _pointerReady.value = false }
             _pointerReady.value = true
-        }.onFailure { Log.w(TAG, "pointer socket: ${it.message}") }
+        }.onFailure { logW(TAG) { "pointer socket: ${it.message}" } }
     }
 
     private suspend fun subscribeVolume() {
@@ -178,7 +192,7 @@ class TvRepository(
                     )
                 }
             }
-        }.onFailure { Log.w(TAG, "apps: ${it.message}") }
+        }.onFailure { logW(TAG) { "apps: ${it.message}" } }
     }
 
     suspend fun refreshInputs() {
@@ -190,7 +204,7 @@ class TvRepository(
                     add(TvInput(o.getString("id"), o.optString("label", o.getString("id")), o.optBoolean("connected")))
                 }
             }
-        }.onFailure { Log.w(TAG, "inputs: ${it.message}") }
+        }.onFailure { logW(TAG) { "inputs: ${it.message}" } }
     }
 
     private suspend fun fetchMac() {
@@ -201,7 +215,7 @@ class TvRepository(
                 p.optJSONObject("wifiInfo")?.optString("macAddress"),
             ).filter { WakeOnLan.parseMac(it) != null }
             if (macs.isNotEmpty()) prefs.saveMac(macs.joinToString(","))
-        }.onFailure { Log.w(TAG, "mac: ${it.message}") }
+        }.onFailure { logW(TAG) { "mac: ${it.message}" } }
     }
 
     /**
@@ -222,7 +236,7 @@ class TvRepository(
     // ---- commands -------------------------------------------------------------------------
 
     private fun fire(uri: String, payload: JSONObject? = null) {
-        scope.launch { runCatching { ssap.request(uri, payload) }.onFailure { Log.w(TAG, "$uri: ${it.message}") } }
+        scope.launch { runCatching { ssap.request(uri, payload) }.onFailure { logW(TAG) { "$uri: ${it.message}" } } }
     }
 
     fun button(b: TvButton) {
