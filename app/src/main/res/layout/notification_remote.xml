@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="56dp"
+    android:gravity="center"
+    android:orientation="horizontal">
+
+    <ImageButton android:id="@+id/btn_power" style="@style/NotifButton"
+        android:src="@drawable/ic_power" android:contentDescription="Power" />
+    <ImageButton android:id="@+id/btn_vol_down" style="@style/NotifButton"
+        android:src="@drawable/ic_volume_down" android:contentDescription="Volume -" />
+    <ImageButton android:id="@+id/btn_mute" style="@style/NotifButton"
+        android:src="@drawable/ic_volume_off" android:contentDescription="Mute" />
+    <ImageButton android:id="@+id/btn_vol_up" style="@style/NotifButton"
+        android:src="@drawable/ic_volume_up" android:contentDescription="Volume +" />
+</LinearLayout>
